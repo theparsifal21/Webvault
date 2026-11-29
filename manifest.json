@@ -12,12 +12,12 @@
   "icons": [
     {
       "src": "webvault-icon-v2.svg",
-      "sizes": "512x512",
+      "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "webvault-icon-v2.svg",
+      "src": "webvault-icon-maskable.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "maskable"

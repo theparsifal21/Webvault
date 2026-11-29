@@ -1,8 +1,9 @@
-const CACHE = 'relic-preview-v1.4.1';
+const CACHE = 'webvault-v1.4.3';
 const ASSETS = [
   './index.html',
   './manifest.json',
   './kingpin-catalog.json',
+  './covers.js',
   './webvault-icon-v2.svg'
 ];
 
@@ -19,7 +20,7 @@ self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
       .then(keys => Promise.all(
-        keys.filter(k => k.startsWith('relic-') && k !== CACHE).map(k => caches.delete(k))
+        keys.filter(k => (k.startsWith('relic-') || k.startsWith('webvault-')) && k !== CACHE).map(k => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );
