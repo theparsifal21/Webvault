@@ -1,60 +1,121 @@
-import json, re, time
+"""Merge public Kingpin catalogue metadata without changing collection fields."""
+import json, logging, re, os, tempfile
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
 
 BASE = "https://pokember.hu/index.php/component/virtuemart/a-hihetetlen-p%C3%B3kember"
-path = Path("kingpin-catalog.json")
-rows = json.loads(path.read_text(encoding="utf-8"))
-by_id = {x["id"]: x for x in rows}
-session = requests.Session()
-session.headers["User-Agent"] = "RELIC catalogue updater (public comic metadata)"
-pattern = re.compile(r"(?:A\s+)?Hihetetlen\s+Pókember\s*(?:(különszám)\s*:?\s*)?(\d{4}/\d+|\d{1,3})(?!\d)", re.I)
-def allowed(url):
+SHOP = "https://webshop.pokember.hu/"
+PATTERN = re.compile(r"^(?:A\s+)?Hihetetlen\s+Pókember\s*(?:(?:különszám|ksz)\s*:?\s*)?(\d{4}/\d+|\d{1,3})(?:[AB])?(?![\w/])", re.I)
+log = logging.getLogger("webvault")
+
+def allowed(url, image=False):
     p = urlparse(url)
-    return p.scheme == "https" and (p.hostname == "pokember.hu" or (p.hostname or "").endswith(".pokember.hu"))
-def fetch(url):
-    r = session.get(url, timeout=30)
-    r.raise_for_status()
-    return BeautifulSoup(r.content, "html.parser")
-found = 0
-seen = set()
-queue = [BASE, BASE+"?limitstart=20", BASE+"?limitstart=40"]
-while queue and len(seen)<12:
-    url = queue.pop(0)
-    if url in seen: continue
-    seen.add(url)
-    soup = fetch(url)
-    for card in soup.select(".product, .product-container, .vm-product-container"):
-        heading = card.select_one("h2, h3, .product-title")
-        if not heading: continue
-        match = pattern.search(heading.get_text(" ",strip=True))
-        if not match: continue
-        number = match.group(2)
-        if match.group(1) and "/" not in number: continue
-        ident = "kingpin-ahp-"+number
-        images = []
-        for img in card.select(".vm-product-media-container img, .browseProductImage, .product-image img"):
-            src = img.get("data-src") or img.get("src")
-            if not src: continue
-            src = urljoin(url,src)
-            if allowed(src) and not re.search(r"no.?image|placeholder|logo",src,re.I) and src not in images:
-                images.append(src)
-        if not images: continue
-        row = by_id.get(ident)
-        if row is None:
-            row = dict(id=ident,title=heading.get_text(" ",strip=True),series="A Hihetetlen Pókember",number=number,arc="Special editions" if "/" in number else "Regular issues",brand="Kingpin",category="Comics",status="Missing",condition="Unknown",photo="",price="",value="",notes="")
+    h = p.hostname or ""
+    return p.scheme == "https" and (h == "pokember.hu" or h.endswith(".pokember.hu") or (image and h == "pokember.cdn.shoprenter.hu"))
+
+def number(title):
+    m = PATTERN.match(title.strip())
+    if not m:
+        return None
+    n = m.group(1)
+    return n if "/" in n else str(int(n))
+
+def extract(soup, url):
+    for heading in soup.select("h1,h2,h3,h4,.product-title,.product-name,.product-card-name"):
+        title = heading.get_text(" ", strip=True)
+        n = number(title)
+        if not n:
+            continue
+        for card in [heading, *list(heading.parents)[:6]]:
+            if card.name in ("body", "html", "[document]"):
+                break
+            ids = {number(h.get_text(" ",strip=True)) for h in card.select("h1,h2,h3,h4,.product-title,.product-name,.product-card-name")}
+            if any(i and i != n for i in ids):
+                break
+            images = []
+            for img in card.select("img"):
+                src = img.get("data-src") or img.get("data-original") or img.get("src")
+                if not src:
+                    continue
+                src = urljoin(url, src)
+                if allowed(src, True) and not re.search(r"placeholder|no.?image|logo|icon|sprite|payment|banner", src, re.I) and re.search(r"\.(?:jpe?g|png|webp)(?:\?|$)",src,re.I):
+                    images.append(src)
+            if images:
+                yield n,title,list(dict.fromkeys(images)),url
+                break
+
+def merge(rows, matches):
+    by_id = {x["id"]:x for x in rows}
+    if len(by_id) != len(rows):
+        raise ValueError("Duplicate catalogue IDs")
+    for n,title,images,source in matches:
+        ident = "kingpin-ahp-"+n
+        if ident not in by_id:
+            row = dict(id=ident,title=title,series="A Hihetetlen Pókember",number=n,arc="Special editions" if "/" in n else "Regular issues",brand="Kingpin",category="Comics",status="Missing",condition="Unknown",photo="",price="",value="",notes="")
             rows.append(row)
             by_id[ident]=row
-        row["covers"] = list(dict.fromkeys(images+row.get("covers",[])))
-        row["source"] = url
-        found += 1
-    for a in soup.select(".pagination a[href], .vm-pagination a[href]"):
-        link = urljoin(url,a["href"])
-        if allowed(link) and "a-hihetetlen-p" in link and link not in seen and link not in queue: queue.append(link)
-    time.sleep(1)
-if not found:
-    raise SystemExit("No matching cover images found; catalogue left unchanged")
-path.write_text(json.dumps(rows,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-print(f"Matched {found} listings; {sum(bool(x.get('covers')) for x in rows)} issues with covers")
+        row=by_id[ident]
+        previous=row.get("covers",[])
+        # Preserve existing cover order and user-selected cover indexes.
+        row["covers"]=list(dict.fromkeys(previous+images))
+        if not row.get("source"):
+            row["source"]=source
+    return rows
+
+def main():
+    logging.basicConfig(level=logging.INFO,format="%(levelname)s %(message)s")
+    path=Path("kingpin-catalog.json")
+    rows=json.loads(path.read_text(encoding="utf-8"))
+    session=requests.Session()
+    session.headers["User-Agent"]="WebVault catalogue updater (public comic metadata)"
+    session.mount("https://",HTTPAdapter(max_retries=Retry(total=2,backoff_factor=1,status_forcelist=[429,500,502,503,504],allowed_methods=["GET"])))
+    matches=[]
+    for seeds in ([SHOP], [BASE,BASE+"?limitstart=20",BASE+"?limitstart=40"]):
+        queue=list(seeds)
+        seen=set()
+        while queue and len(seen)<12:
+            url=queue.pop(0)
+            if url in seen or not allowed(url):
+                continue
+            seen.add(url)
+            try:
+                response=session.get(url,timeout=25)
+                response.raise_for_status()
+                if not allowed(response.url):
+                    raise ValueError("Unexpected redirect")
+                soup=BeautifulSoup(response.content,"html.parser")
+                batch=list(extract(soup,response.url))
+                matches.extend(batch)
+                log.info("%s status=%s matches=%s",url,response.status_code,len(batch))
+                for a in soup.select("a[href]"):
+                    link=urljoin(response.url,a["href"])
+                    if allowed(link) and re.search(r"a-hihetetlen-p(?:o|%|ó)",link,re.I) and link not in seen and link not in queue:
+                        queue.append(link)
+            except (requests.RequestException,ValueError) as exc:
+                log.warning("%s: %s",url,exc)
+    if not matches:
+        log.error("No matches from either source; existing catalogue preserved")
+        return 1
+    before=json.dumps(rows,ensure_ascii=False,sort_keys=True)
+    merge(rows,matches)
+    if before == json.dumps(rows,ensure_ascii=False,sort_keys=True):
+        log.info("No catalogue changes")
+        return 0
+    fd,tmp=tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as f:
+            json.dump(rows,f,ensure_ascii=False,indent=2)
+            f.write("\n")
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    log.info("Matched %s listings; %s catalogue records",len(matches),len(rows))
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
