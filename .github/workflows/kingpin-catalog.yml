@@ -6,6 +6,7 @@ on:
     paths:
       - 'update-catalog.py'
       - 'test_catalog.py'
+      - 'test_app.js'
       - '.github/workflows/kingpin-catalog.yml'
   schedule:
     - cron: '17 */6 * * *'
@@ -25,12 +26,15 @@ jobs:
           python-version: '3.12'
       - run: pip install requests beautifulsoup4
       - run: python -m unittest -v test_catalog
-      - run: python update-catalog.py
+      - run: node test_app.js
+      - run: python update-catalog.py --check-covers
+      - name: Re-test with updated catalogue
+        run: python -m unittest -v test_catalog && node test_app.js
       - name: Publish catalogue
         run: |
           git config user.name "webvault-catalog-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add kingpin-catalog.json
+          git add kingpin-catalog.json index.html
           if ! git diff --cached --quiet; then
             git commit -m "Update Kingpin issue catalogue and covers"
             git push
