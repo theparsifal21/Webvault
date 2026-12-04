@@ -2107,7 +2107,8 @@
     "notes": "Draft catalogue — verify issue and storyline.",
     "covers": [
       "https://pokember.hu/images/stories/virtuemart/product/resized/hp2026-1-00_250x250.jpg",
-      "https://pokember.cdn.shoprenter.hu/custom/pokember/image/cache/w360h400q100/product/hp/hp2026-1-00.jpg.webp?lastmod=0.1755180054"
+      "https://pokember.cdn.shoprenter.hu/custom/pokember/image/cache/w360h400q100/product/hp/hp2026-1-00.jpg.webp?lastmod=0.1755180054",
+      "https://pokember.cdn.shoprenter.hu/custom/pokember/image/cache/w400h600wt1q100/product/hp/hp2026-1-00.jpg.webp?lastmod=0.1755180054"
     ],
     "source": "https://pokember.hu/index.php/component/virtuemart/a-hihetetlen-pókember"
   },
@@ -2371,5 +2372,25 @@
       "https://pokember.cdn.shoprenter.hu/custom/pokember/image/cache/w360h400q100/product/hp/hp2026-4-00.jpg.webp?lastmod=0.1755180054"
     ],
     "source": "https://webshop.pokember.hu/a-hihetetlen-pokember-241"
+  },
+  {
+    "id": "kingpin-ahp-2026/6",
+    "title": "A Hihetetlen Pókember különszám: 2026/6",
+    "series": "A Hihetetlen Pókember",
+    "number": "2026/6",
+    "arc": "Special editions",
+    "brand": "Kingpin",
+    "category": "Comics",
+    "status": "Missing",
+    "condition": "Unknown",
+    "photo": "",
+    "price": "",
+    "value": "",
+    "notes": "",
+    "covers": [
+      "https://pokember.cdn.shoprenter.hu/custom/pokember/image/cache/w360h400q100/product/hp/hpksz26-6-00.jpg.webp?lastmod=0.1755180054",
+      "https://pokember.cdn.shoprenter.hu/custom/pokember/image/cache/w400h600wt1q100/product/hp/hpksz26-6-00.jpg.webp?lastmod=0.1755180054"
+    ],
+    "source": "https://webshop.pokember.hu/"
   }
 ]
